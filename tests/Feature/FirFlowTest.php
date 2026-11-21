@@ -6,12 +6,15 @@ namespace Modules\Rentri\Tests\Feature;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Modules\Rentri\Actions\CancelDigitalFirAction;
 use Modules\Rentri\Actions\DownloadXfirAction;
+use Modules\Rentri\Actions\GetSignableFirAction;
 use Modules\Rentri\Actions\IssueDigitalFirAction;
+use Modules\Rentri\Actions\RetryRentriTransmissionAction;
 use Modules\Rentri\Actions\MapFirAcceptanceToRentriPayloadAction;
 use Modules\Rentri\Actions\MapFirToRentriPayloadAction;
 use Modules\Rentri\Actions\MapRegisterEntryToRentriPayloadAction;
@@ -19,8 +22,10 @@ use Modules\Rentri\Actions\ResolveCredentialAction;
 use Modules\Rentri\Actions\SubmitFirAcceptanceAction;
 use Modules\Rentri\Actions\TransmitHazardousFirDataAction;
 use Modules\Rentri\Actions\TransmitRegisterEntriesAction;
+use Modules\Rentri\Database\Seeders\RentriPermissionSeeder;
 use Modules\Rentri\Enums\TransmissionStatusEnum;
 use Modules\Rentri\Exceptions\RentriCredentialException;
+use Modules\Rentri\Models\RentriTransmission;
 use Modules\Rentri\Models\RentriCredential;
 use Modules\Rentri\Tests\Support\TestCertificate;
 use Modules\Rentri\Tests\TestCase;
@@ -38,6 +43,8 @@ use Modules\Waste\Models\Operator;
 use Modules\Waste\Models\OperatorSite;
 use Modules\Waste\Models\Register;
 use Modules\Waste\Models\RegisterEntry;
+use Modules\User\Models\Permission;
+use Modules\User\Models\User;
 use PHPUnit\Framework\Assert;
 use function Safe\json_decode;
 
@@ -60,8 +67,9 @@ function rentriAcceptedFir(AcceptanceEnum $acceptance, float $acceptedKg): Fir
         'status' => FirStatusEnum::from('accepted'),
         'acceptance' => $acceptance,
         'accepted_quantity_kg' => $acceptedKg,
-        // 08:30 UTC = 09:30 a Roma (CET): indipendente dal cast datetime del modello Waste.
-        'arrived_at' => CarbonImmutable::parse('2026-11-04 08:30:00', 'UTC'),
+        // 09:30 a Roma (CET) espresso nel fuso dell'applicazione: il cast datetime salva l'ora locale
+        // senza fuso, quindi il valore deve essere nel fuso dell'app (UTC o Europe/Rome secondo il tenant).
+        'arrived_at' => CarbonImmutable::parse('2026-11-04 09:30:00', 'Europe/Rome')->setTimezone(config()->string('app.timezone')),
         'rejection_reason' => null,
     ]);
 }
@@ -211,6 +219,95 @@ describe('Flussi con anagrafiche Waste', function (): void {
         Assert::assertSame('XRAB 000999 ZZ', $fir->getAttribute('number'));
     });
 
+    test('IssueDigitalFirAction idempotente: un secondo job non emette di nuovo il FIR', function (): void {
+        $fixture = rentriWasteFixture();
+        $credential = TestCertificate::generate()->credential(['operator_site_id' => $fixture['plant']->getKey()]);
+        Http::fake(['demoapi.rentri.gov.it/formulari/v1.0/' => Http::response(['transazione_id' => 'TX-ISSUE'], 202)]);
+
+        $first = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+        $second = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+
+        Assert::assertSame(TransmissionStatusEnum::SUBMITTED, $first->status);
+        Assert::assertSame($first->id, $second->id);
+        Http::assertSentCount(1);
+    });
+
+    test('IssueDigitalFirAction: dopo un\'emissione fallita si puo\' emettere di nuovo', function (): void {
+        $fixture = rentriWasteFixture();
+        $credential = TestCertificate::generate()->credential(['operator_site_id' => $fixture['plant']->getKey()]);
+        Http::fakeSequence('demoapi.rentri.gov.it/formulari/v1.0/')
+            ->push(['title' => 'Errore'], 400)
+            ->push(['transazione_id' => 'TX-2'], 202);
+
+        $failed = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+        $retried = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+
+        Assert::assertSame(TransmissionStatusEnum::FAILED, $failed->status);
+        Assert::assertSame(TransmissionStatusEnum::SUBMITTED, $retried->status);
+        Assert::assertNotSame($failed->id, $retried->id);
+    });
+
+    test('Riprova: un secondo "Riprova" sulla stessa trasmissione non invia di nuovo', function (): void {
+        $fixture = rentriWasteFixture();
+        $credential = TestCertificate::generate()->credential(['operator_site_id' => $fixture['plant']->getKey()]);
+        Http::fakeSequence('demoapi.rentri.gov.it/formulari/v1.0/')
+            ->push(['title' => 'Errore'], 400)
+            ->push(['transazione_id' => 'TX-R'], 202);
+        $failed = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+        $stale = RentriTransmission::query()->findOrFail($failed->id);
+
+        app(RetryRentriTransmissionAction::class)->execute($failed);
+
+        expect(static fn () => app(RetryRentriTransmissionAction::class)->execute($stale))->toThrow(\InvalidArgumentException::class);
+        Http::assertSentCount(2);
+    });
+
+    test('Firma FIR: disponibile solo sull\'emissione riuscita di un FIR digitale con numero', function (): void {
+        $fixture = rentriWasteFixture();
+        $credential = TestCertificate::generate()->credential(['operator_site_id' => $fixture['plant']->getKey()]);
+        Http::fake(['demoapi.rentri.gov.it/formulari/v1.0/' => Http::response(['numero_fir' => 'XRAB 000777 ZZ'], 201)]);
+
+        $issued = app(IssueDigitalFirAction::class)->execute($fixture['fir'], $credential);
+        $signable = app(GetSignableFirAction::class)->execute($issued);
+
+        Assert::assertInstanceOf(Fir::class, $signable);
+        Assert::assertSame('XRAB 000777 ZZ', $signable->number);
+
+        $issued->forceFill(['path' => '/XRAB 000777 ZZ/hash']);
+        Assert::assertNull(app(GetSignableFirAction::class)->execute($issued));
+    });
+
+    test('policy Rentri: permessi seminati, abilita\' non dichiarate negate, firma con abilita\' dedicata', function (): void {
+        (new RentriPermissionSeeder)->run();
+        (new RentriPermissionSeeder)->run();
+
+        $source = '';
+        foreach (glob(__DIR__.'/../../app/Models/Policies/*.php') ?: [] as $file) {
+            $source .= (string) file_get_contents($file);
+        }
+        preg_match_all("/hasPermissionTo\\('([a-z_]+\\.[A-Za-z]+)'\\)/", $source, $matches);
+        foreach (array_unique($matches[1]) as $name) {
+            Assert::assertSame(1, Permission::query()->where('name', $name)->where('guard_name', 'web')->count(), $name);
+        }
+
+        $user = User::withoutEvents(static fn (): User => User::factory()->create());
+        $user->givePermissionTo(['rentri_transmission.viewAny', 'rentri_credential.viewAny']);
+        Assert::assertFalse(Gate::forUser($user)->allows('sign', RentriTransmission::class));
+        Assert::assertFalse(Gate::forUser($user)->allows('deleteAny', RentriCredential::class));
+        $user->givePermissionTo('rentri_transmission.sign');
+        Assert::assertTrue(Gate::forUser($user->refresh())->allows('sign', RentriTransmission::class));
+    });
+
+    test('job RENTRI: coda dedicata, un tentativo, timeout oltre la durata massima della chiamata', function (): void {
+        $action = app(IssueDigitalFirAction::class);
+        $worstCall = config()->integer('rentri.http.retry_times') * (config()->integer('rentri.http.timeout') + config()->integer('rentri.http.connect_timeout'));
+
+        Assert::assertSame('rentri', $action->queue);
+        Assert::assertSame(1, $action->tries);
+        Assert::assertGreaterThan($worstCall, $action->timeout);
+        Assert::assertSame($action->timeout, app(SubmitFirAcceptanceAction::class)->timeout);
+    });
+
     test('TransmitHazardousFirDataAction su FIR digitale usa /estrai', function (): void {
         $fixture = rentriWasteFixture();
         $fixture['fir']->forceFill(['number' => 'XRAB 1'])->save();
@@ -285,5 +382,49 @@ describe('Flussi con anagrafiche Waste', function (): void {
         $fresh = $pending->refresh();
         Assert::assertNotNull($fresh->getAttribute('transmitted_at'));
         Assert::assertSame('TX-REG', $fresh->getAttribute('rentri_transmission_ref'));
+    });
+    test('TransmitRegisterEntriesAction: le scritture in attesa di esito non si reinviano', function (): void {
+        $fixture = rentriWasteFixture();
+        $register = (new Register)->forceFill([
+            'operator_site_id' => $fixture['plant']->getKey(), 'name' => 'Registro impianto',
+            'rentri_identifier' => 'REG-PD-2', 'is_active' => true,
+        ]);
+        $register->save();
+        $make = static function (int $number) use ($register, $fixture): RegisterEntry {
+            $entry = (new RegisterEntry)->forceFill([
+                'register_id' => $register->getKey(), 'year' => 2026, 'number' => $number,
+                'type' => RegisterEntryTypeEnum::from('load'), 'cause' => RegisterCauseEnum::from('from_third_parties'),
+                'recorded_at' => CarbonImmutable::parse('2026-11-04 10:00:00'), 'operation_at' => CarbonImmutable::parse('2026-11-04 09:30:00'),
+                'ewc_code_id' => $fixture['ewc']->getKey(), 'physical_state' => PhysicalStateEnum::from('solid_non_powdery'),
+                'hazard_properties' => [HazardPropertyEnum::from('HP14')], 'quantity_kg' => 1000.0,
+                'operation' => WasteOperationEnum::from('R13'), 'fir_id' => $fixture['fir']->getKey(),
+                'counterpart_operator_id' => $fixture['producer']->getKey(), 'load_entry_ids' => [],
+                'transmitted_at' => null,
+            ]);
+            $entry->save();
+
+            return $entry;
+        };
+        $first = $make(1);
+        $credential = TestCertificate::generate()->credential(['operator_site_id' => $fixture['plant']->getKey()]);
+        Http::fake(['*/REG-PD-2/movimenti' => Http::response(['transazione_id' => 'TX-REG-2'], 202)]);
+        $action = app(TransmitRegisterEntriesAction::class);
+
+        $submitted = $action->execute($register, $credential);
+        Assert::assertSame(TransmissionStatusEnum::SUBMITTED, $submitted->status);
+
+        // Esito non ancora arrivato: lo stesso invio (job ripetuto, doppio click) non riparte.
+        expect(static fn () => $action->execute($register, $credential))
+            ->toThrow(\Modules\Rentri\Exceptions\RentriMappingException::class, __('rentri::exceptions.register.already_in_transmission'));
+
+        // Una scrittura nuova parte da sola, senza quella gia' in attesa.
+        $second = $make(2);
+        $next = $action->execute($register, $credential);
+        Assert::assertSame([$second->getKey()], data_get($next->request_payload, 'meta.entry_ids'));
+
+        // Se una trasmissione fallisce, le sue scritture tornano inviabili.
+        $submitted->forceFill(['status' => TransmissionStatusEnum::FAILED])->save();
+        $retry = $action->execute($register, $credential);
+        Assert::assertSame([$first->getKey()], data_get($retry->request_payload, 'meta.entry_ids'));
     });
 });
