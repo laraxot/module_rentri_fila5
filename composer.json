@@ -1,7 +1,19 @@
 {
-    "name": "laraxot/module_rentri",
-    "description": "RENTRI API client for the Laraxot ecosystem: digital FIR (xFIR), signature, acceptance, hazardous waste data and loading/unloading register transmission with AgID ModI authentication.",
-    "keywords": ["laraxot", "laravel", "filament", "rentri", "waste", "fir", "xfir", "modi", "agid"],
+    "name": "laraxot/module_rentri_fila5",
+    "description": "Modulo Rentri per Laraxot: client API RENTRI per FIR digitale, firma, accettazione e trasmissione del registro, con autenticazione AgID ModI.",
+    "keywords": [
+        "rentri",
+        "waste-management",
+        "fir",
+        "digital-signature",
+        "agid",
+        "api-client",
+        "laravel",
+        "laravel-module",
+        "filament",
+        "laraxot",
+        "php"
+    ],
     "license": "MIT",
     "authors": [
         {
@@ -52,5 +64,6 @@
         }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "homepage": "https://github.com/laraxot/module_rentri_fila5"
 }

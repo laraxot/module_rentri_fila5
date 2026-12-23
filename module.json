@@ -1,8 +1,20 @@
 {
     "name": "Rentri",
     "alias": "rentri",
-    "description": "Client delle API RENTRI: FIR digitale (xFIR), firma, accettazione, trasmissione dati dei pericolosi e del registro di carico/scarico",
-    "keywords": ["rentri", "rifiuti", "fir", "xfir", "modi", "agid"],
+    "description": "Modulo Rentri per Laraxot: client API RENTRI per FIR digitale, firma, accettazione e trasmissione del registro, con autenticazione AgID ModI.",
+    "keywords": [
+        "rentri",
+        "waste-management",
+        "fir",
+        "digital-signature",
+        "agid",
+        "api-client",
+        "laravel",
+        "laravel-module",
+        "filament",
+        "laraxot",
+        "php"
+    ],
     "priority": 0,
     "active": 1,
     "order": 60,
@@ -12,7 +24,11 @@
     ],
     "aliases": {},
     "files": [],
-    "requires": ["Xot", "User", "Waste"],
+    "requires": [
+        "Xot",
+        "User",
+        "Waste"
+    ],
     "minimumCoreVersion": "10.0",
     "phpVersion": "^8.3"
 }
