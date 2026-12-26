@@ -36,7 +36,7 @@ class SendRentriRequestAction
      * @param  array<string, scalar>  $query
      */
     public function execute(
-        RentriCredential $c,
+        RentriCredential $credential,
         string $service,
         string $method,
         string $path,
@@ -46,7 +46,7 @@ class SendRentriRequestAction
     ): RentriTransmission {
         $request = new RentriRequestData(RentriServiceEnum::from($service), $method, $path, $payload, $query);
 
-        return $this->exchange($c, $request, $subject)->transmission;
+        return $this->exchange($credential, $request, $subject)->transmission;
     }
 
     /**
