@@ -90,8 +90,8 @@ return [
      * con `retry_after` della connessione di coda > --timeout (es. 240).
      */
     'queue' => [
-        'name' => env('RENTRI_QUEUE', 'rentri'),
-        'timeout_margin' => (int) env('RENTRI_JOB_TIMEOUT_MARGIN', 30),
+        'name' => getenv('RENTRI_QUEUE') ?: 'rentri',
+        'timeout_margin' => (int) (getenv('RENTRI_JOB_TIMEOUT_MARGIN') ?: 30),
     ],
 
     /*

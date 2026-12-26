@@ -46,7 +46,10 @@ use Modules\Waste\Models\RegisterEntry;
 use Modules\User\Models\Permission;
 use Modules\User\Models\User;
 use PHPUnit\Framework\Assert;
+use function Safe\file_get_contents;
+use function Safe\glob;
 use function Safe\json_decode;
+use function Safe\preg_match_all;
 
 uses(TestCase::class);
 
@@ -282,8 +285,8 @@ describe('Flussi con anagrafiche Waste', function (): void {
         (new RentriPermissionSeeder)->run();
 
         $source = '';
-        foreach (glob(__DIR__.'/../../app/Models/Policies/*.php') ?: [] as $file) {
-            $source .= (string) file_get_contents($file);
+        foreach (glob(__DIR__.'/../../app/Models/Policies/*.php') as $file) {
+            $source .= file_get_contents($file);
         }
         preg_match_all("/hasPermissionTo\\('([a-z_]+\\.[A-Za-z]+)'\\)/", $source, $matches);
         foreach (array_unique($matches[1]) as $name) {

@@ -45,7 +45,7 @@ describe('RedactRentriPayloadAction', function (): void {
     test('oscura per parola, non per nome esatto (B7): chiavi nuove come otpCode o credentialPassword', function (string $key): void {
         $redacted = app(RedactRentriPayloadAction::class)->execute(['outer' => [$key => 'segreto']]);
 
-        Assert::assertSame('***', $redacted['outer'][$key], $key);
+        Assert::assertSame(['outer' => [$key => '***']], $redacted, $key);
     })->with(['otpCode', 'OTP', 'pinFirma', 'credentialPassword', 'certificate-password', 'X-Secret-Key', 'access_token', 'privateKey', 'sadValue', 'Authorization']);
 
     test('non oscura chiavi che contengono le lettere ma non la parola', function (string $key): void {
