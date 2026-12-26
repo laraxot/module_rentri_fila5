@@ -1,0 +1,27 @@
+# Fallisce se nel repo ci sono marcatori di conflitto committati (<<<<<<< o >>>>>>>, 7+ caratteri).
+# Trova e basta: non scrive nessuna risoluzione. I conflitti si risolvono a mano capendo entrambi i lati
+# (regola di Marco: ai/wiki/rules/git-conflicts-merge.md). Sostituisce conflict-markers-fix (bashscripts_fila5#62).
+# Sorgente unica: bashscripts/templates/github/conflict-markers-check.yml (copiare identico in .github/workflows/).
+name: conflict-markers-check
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cerca marcatori di conflitto
+        run: |
+          # lo ======= da solo e' legittimo nel markdown: si cercano solo apertura e chiusura
+          if git grep -n -I -E '^(<{7,}|>{7,})( |$)' -- . ':!vendor' ':!node_modules'; then
+            echo "::error::Marcatori di conflitto committati: risolvere a mano, capendo il perche' di entrambi i lati"
+            exit 1
+          fi
