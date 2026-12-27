@@ -12,6 +12,7 @@ use Modules\Xot\Filament\Actions\XotBaseAction;
 
 /**
  * "Verifica esito": interroga subito RENTRI per una trasmissione `submitted` (PollRentriTransactionAction).
+ * Nel menu "⋮" della riga: si usa di rado, RENTRI viene interrogato anche dal job pianificato.
  * Etichette in lang/{locale}/rentri_transmission.php sotto `actions.poll`.
  */
 class PollRentriTransmissionTableAction extends XotBaseAction
@@ -27,6 +28,7 @@ class PollRentriTransmissionTableAction extends XotBaseAction
 
         $this->icon('heroicon-o-arrow-path')
             ->color('info')
+            ->inRecordActionsMenu()
             ->authorize('retry')
             ->visible(static fn (RentriTransmission $record): bool => $record->status === TransmissionStatusEnum::SUBMITTED)
             ->action(static function (RentriTransmission $record): void {

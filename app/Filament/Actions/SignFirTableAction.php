@@ -22,6 +22,7 @@ use Webmozart\Assert\Assert;
  *
  * Il PIN si digita in un campo password: va solo a SignFirAction, non si salva (il payload della
  * trasmissione e' oscurato) e non resta nello stato del componente dopo la chiusura della modale.
+ * Nel menu "⋮" della riga (vocabolario delle tabelle XotBase): firma con PIN, irreversibile, sempre dal modale.
  * Abilita' `sign` di RentriTransmissionPolicy (`rentri_transmission.sign`). Testi: sign_fir_table.php.
  */
 class SignFirTableAction extends XotBaseAction
@@ -37,6 +38,7 @@ class SignFirTableAction extends XotBaseAction
 
         $this->icon('heroicon-o-pencil-square')
             ->color('primary')
+            ->inRecordActionsMenu()
             ->authorize('sign')
             ->modalHeading(static fn (RentriTransmission $record): string => self::text('modal_heading', ['fir' => (string) app(GetSignableFirAction::class)->execute($record)?->number]))
             ->modalDescription(self::text('modal_description'))

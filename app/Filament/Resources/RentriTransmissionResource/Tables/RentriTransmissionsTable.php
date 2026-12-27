@@ -57,14 +57,17 @@ class RentriTransmissionsTable extends XotBaseResourceTable
     }
 
     /**
+     * «Riprova» e' l'icona primaria sulle trasmissioni fallite (le sole dove e' visibile), «vedi» su tutte le altre;
+     * verifica esito e firma stanno nel menu "⋮".
+     *
      * @return array<string, Action|ActionGroup>
      */
     public function getTableActions(): array
     {
         return [
             'view' => ViewAction::make(),
+            'retry' => RetryRentriTransmissionTableAction::make()->primaryRecordAction(),
             'poll' => PollRentriTransmissionTableAction::make(),
-            'retry' => RetryRentriTransmissionTableAction::make(),
             'sign' => SignFirTableAction::make(),
         ];
     }
