@@ -209,6 +209,8 @@ annidato e impedisce letture runtime di `env()` fuori dalla directory `config` r
 
 Etichette solo da `lang/{it,en}/*.php`.
 
+- **Ricerca globale (`mod+k`):** trasmissioni per ID di transazione RENTRI, con servizio, stato e tentativi. Test: `tests/Feature/RentriTransmissionGlobalSearchTest.php`; regole comuni in [Xot](../../Xot/docs/wiki/filament-panel-features.md#ricerca-globale).
+
 ## Verificato
 
 Dalla documentazione pubblica RENTRI (riportata nella SPEC del progetto):
